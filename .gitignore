@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environments
+.venv/
+.venv*/
+venv/
+env/
+
+# Secrets
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# IDE and operating system
+.vscode/
+.DS_Store
+
+# Cache and temporary files
+.pytest_cache/
+.mypy_cache/
+*.log
+*.sqlite
+*.db
+
+# Local backup files
+*backup*.py
+# Local datasets
+data/
