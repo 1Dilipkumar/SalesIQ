@@ -183,7 +183,9 @@ CONCEPT_ALIASES = {
 
     "sales": {
         "sales", "sale", "sales_amount",
-        "total_sales", "revenue"
+        "total_sales", "revenue",
+        "total_amount", "totalamount",
+        "transaction_amount", "gross_revenue"
     },
 
     "project": {
