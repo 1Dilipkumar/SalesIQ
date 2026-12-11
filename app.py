@@ -259,61 +259,146 @@ with tabs[5]:
     if ai_provider == "ollama":
         st.info("Ollama must be running on this Mac while using the AI Analyst.")
 
+    
     if "salesiq_chat" not in st.session_state:
         st.session_state.salesiq_chat = []
+
     if "salesiq_last_result" not in st.session_state:
         st.session_state.salesiq_last_result = None
 
-    for message in st.session_state.salesiq_chat:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
+    # Migrate the previous latest result into chat history.
+    # This preserves the most recent result from the old layout.
+    old_result = st.session_state.salesiq_last_result
 
-    question = st.chat_input("Example: Which product line generated the highest revenue?")
-    if question:
-        st.session_state.salesiq_chat.append({"role": "user", "content": question})
-        with st.chat_message("user"):
-            st.markdown(question)
+    if old_result is not None:
+        for message in reversed(st.session_state.salesiq_chat):
+            if message["role"] == "assistant" and "result" not in message:
+                message["result"] = old_result
+                break
 
-        history = st.session_state.salesiq_chat[-8:]
-        with st.chat_message("assistant"):
-            with st.spinner("Analysing your sales data..."):
-                try:
-                    result = ask_sales_question(
-                        valid_df,
-                        question,
-                        history=[{"role": m["role"], "content": m["content"]} for m in history[:-1]],
-                    )
-                    st.markdown(result["answer"])
-                    st.caption(f"Model: {result['model']}")
-                    st.session_state.salesiq_last_result = result
-                    st.session_state.salesiq_chat.append({"role": "assistant", "content": result["answer"]})
-                except Exception as exc:
-                    error_text = f"I couldn't complete that analysis: {exc}"
-                    st.error(error_text)
-                    st.session_state.salesiq_chat.append({"role": "assistant", "content": error_text})
+        st.session_state.salesiq_last_result = None
 
-    last_result = st.session_state.salesiq_last_result
-    if last_result is not None:
-        st.divider()
-        st.markdown("**Query result**")
-        if not last_result["data"].empty:
-            st.dataframe(last_result["data"], width="stretch", hide_index=True)
-            numeric_cols = last_result["data"].select_dtypes(include="number").columns.tolist()
-            text_cols = last_result["data"].select_dtypes(exclude="number").columns.tolist()
-            if numeric_cols and text_cols and len(last_result["data"]) <= 100:
-                chart_col = st.selectbox("Chart category", text_cols, key="ai_chart_category")
-                value_col = st.selectbox("Chart value", numeric_cols, key="ai_chart_value")
-                chart_df = last_result["data"].nlargest(20, value_col)
-                fig = px.bar(chart_df, x=chart_col, y=value_col, title=f"{value_col} by {chart_col}")
-                st.plotly_chart(fig, width="stretch")
+    # Display conversation history.
+    for i, message in enumerate(st.session_state.salesiq_chat):
+
+        if message["role"] == "user":
+            left, right = st.columns([3, 2])
+
+            with right:
+                with st.chat_message("user"):
+                    st.markdown(message["content"])
+
         else:
-            st.info("The query returned no rows.")
-        with st.expander("View generated SQL"):
-            st.code(last_result["sql"], language="sql")
+            with st.chat_message("assistant"):
+                st.markdown(message["content"])
+
+                if message.get("model"):
+                    st.caption(f"Model: {message['model']}")
+
+                # Display this assistant message's query result.
+                result = message.get("result")
+
+                if result is not None:
+                    data = result.get("data")
+
+                    if isinstance(data, pd.DataFrame) and not data.empty:
+                        st.markdown("**Query result**")
+                        st.dataframe(data, width="stretch", hide_index=True)
+
+                        numeric_cols = data.select_dtypes(
+                            include="number"
+                        ).columns.tolist()
+
+                        text_cols = data.select_dtypes(
+                            exclude="number"
+                        ).columns.tolist()
+
+                        if numeric_cols and text_cols and len(data) <= 100:
+                            chart_col = st.selectbox(
+                                "Chart category",
+                                text_cols,
+                                key=f"ai_chart_category_{i}"
+                            )
+
+                            value_col = st.selectbox(
+                                "Chart value",
+                                numeric_cols,
+                                key=f"ai_chart_value_{i}"
+                            )
+
+                            chart_df = data.nlargest(20, value_col)
+
+                            fig = px.bar(
+                                chart_df,
+                                x=chart_col,
+                                y=value_col,
+                                title=f"{value_col} by {chart_col}"
+                            )
+
+                            st.plotly_chart(fig, width="stretch")
+
+                    elif isinstance(data, pd.DataFrame):
+                        st.info("The query returned no rows.")
+
+                    if result.get("sql"):
+                        with st.expander("View generated SQL"):
+                            st.code(result["sql"], language="sql")
+
+    # Clear conversation button.
+    if st.session_state.salesiq_chat:
         if st.button("Clear AI conversation"):
             st.session_state.salesiq_chat = []
             st.session_state.salesiq_last_result = None
             st.rerun()
+
+    # Chat input stays at the bottom, after the conversation.
+    question = st.chat_input(
+        "Example: Which product line generated the highest revenue?"
+    )
+
+    if question:
+        st.session_state.salesiq_chat.append({
+            "role": "user",
+            "content": question
+        })
+
+        # Keep recent conversation context for the AI.
+        history = st.session_state.salesiq_chat[-8:-1]
+
+        try:
+            with st.spinner("Analysing your sales data..."):
+                result = ask_sales_question(
+                    valid_df,
+                    question,
+                    history=[
+                        {
+                            "role": m["role"],
+                            "content": m["content"]
+                        }
+                        for m in history
+                    ],
+                )
+
+            st.session_state.salesiq_chat.append({
+                "role": "assistant",
+                "content": result["answer"],
+                "model": result["model"],
+                "result": result
+            })
+
+        except Exception as exc:
+            error_text = (
+                f"I couldn't complete that analysis: {exc}"
+            )
+
+            st.session_state.salesiq_chat.append({
+                "role": "assistant",
+                "content": error_text
+            })
+
+        # Refresh to display the new messages in the correct order.
+        st.rerun()
+
 
 st.divider()
 st.caption("SalesIQ Phase 3 • AI answers are based on the currently loaded valid sales records.")

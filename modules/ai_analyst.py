@@ -387,6 +387,57 @@ def _semantic_precheck(
     - Whether its name supports the requested concept.
     - Whether the model marked the concept as supported.
     """
+
+    # Deterministic mapping for Average Order Value (AOV).
+    # AOV = total revenue / number of unique orders.
+    if re.search(
+        r"\b(average\s+order\s+value|aov|average\s+value\s+per\s+order)\b",
+        question,
+        flags=re.I
+    ):
+        revenue_column = next(
+            (
+                str(col)
+                for col in df.columns
+                if _column_supports_concept("revenue", str(col))
+            ),
+            None
+        )
+
+        order_id_column = next(
+            (
+                str(col)
+                for col in df.columns
+                if str(col).strip().lower() in {
+                    "order_id",
+                    "orderid",
+                    "transaction_id",
+                    "invoice_id"
+                }
+            ),
+            None
+        )
+
+        if revenue_column is None or order_id_column is None:
+            raise ValueError(
+                "Average order value requires a recognised "
+                "revenue column and order identifier."
+            )
+
+        return {
+            "supported": True,
+            "mappings": [
+                {
+                    "concept": "revenue",
+                    "column": revenue_column
+                },
+                {
+                    "concept": "unique_orders",
+                    "column": order_id_column
+                }
+            ]
+        }
+
     # Deterministic mapping for unique order counts.
     # An order count must use an actual order identifier.
     if re.search(
@@ -1057,6 +1108,12 @@ RULES:
 - Preserve the user's original question.
 - Use the verified semantic mappings below.
 - Use appropriate aggregations.
+- When the user asks for average order value, AOV, or average value per order, calculate total revenue divided by the number of distinct orders.
+- Use SUM(revenue_column) * 1.0 / COUNT(DISTINCT order_id_column).
+- Use the verified semantic mapping for revenue as the revenue column and unique_orders as the order identifier.
+- Never use AVG(revenue_column) for average order value.
+- Never use GROUP BY order_id_column for average order value.
+- Average order value must return exactly one result row for the entire dataset unless the user explicitly requests a breakdown by another dimension.
 - When grouping by a text category, ignore differences in capitalization and leading or trailing spaces.
 - When grouping a text category, always use this exact SQL expression:
   COALESCE(NULLIF(LOWER(TRIM(column_name)), ''), 'Unknown')
@@ -1076,6 +1133,8 @@ RULES:
 - When grouping by year, use GROUP BY 1.
 - Return years as four-digit strings without thousands separators.
 - When the user asks for revenue by month, use strftime('%Y-%m', date_column) to group by calendar month and year.
+- When the user asks to show, display, or provide a monthly revenue trend, sort the results chronologically by the year-month expression in ascending order.
+- Do not sort a monthly trend by revenue unless the user explicitly asks for highest or lowest months or requests ranking by revenue.
 - Give year-month expressions the alias month, not year.
 - When asked for the highest or lowest month, sort by the requested aggregation and use LIMIT 1.
 - Do not use nested SELECT queries when a single aggregation query can answer the question.
